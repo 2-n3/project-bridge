@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { zipSync, strToU8 } from "fflate";
+import { buildProjectArchive, extractArchiveFile, inspectProjectArchive } from "../lib/archive.ts";
+import type { Entry, Project, Task } from "../lib/types.ts";
+
+const project: Project = { id:"11111111-1111-4111-8111-111111111111", owner_id:"22222222-2222-4222-8222-222222222222", name:"Internet", slug:"internet", description:"Research and experiments", color:"#83a7ff", created_at:"2026-01-01T00:00:00.000Z", updated_at:"2026-01-03T00:00:00.000Z", archived_at:null };
+const entry: Entry = { id:"33333333-3333-4333-8333-333333333333", project_id:project.id, owner_id:project.owner_id, type:"journal", title:"First research session", content_md:"# Work completed\n\nRead about creator marketplaces.\n\n- Next: compare fees", occurred_at:"2026-01-03T12:00:00.000Z", tags:["research","marketplace"], provenance:"user_confirmed", metadata:{ source:"user" }, created_at:"2026-01-03T12:00:00.000Z", updated_at:"2026-01-03T12:00:00.000Z" };
+const task: Task = { id:"44444444-4444-4444-8444-444444444444", project_id:project.id, owner_id:project.owner_id, title:"Compare marketplace fees", notes:"Record source links", status:"open", due_at:null, created_at:"2026-01-03T12:00:00.000Z" };
+
+test("ZIP export/import preserves Markdown data and binary attachments", () => {
+  const binary = new Uint8Array([0,255,17,128,3,42,0,211]);
+  const archive = buildProjectArchive(project,[entry],[task],"Use careful source attribution.",[{path:"Attachments/circuit-photo.bin",bytes:binary}]);
+  const preview = inspectProjectArchive(archive);
+  assert.equal(preview.manifest.project.name,"Internet");
+  assert.equal(preview.entryRecords.length,1);
+  assert.equal(preview.entryRecords[0].content_md,entry.content_md);
+  assert.deepEqual(preview.entryRecords[0].tags,entry.tags);
+  assert.equal(preview.entryRecords[0].provenance,"user_confirmed");
+  assert.equal(preview.taskRecords[0].title,task.title);
+  assert.deepEqual(extractArchiveFile(archive,"Attachments/circuit-photo.bin"),binary);
+  const readme = new TextDecoder().decode(extractArchiveFile(archive,"README.md")!);
+  assert.match(readme,/\[\[PROJECT_CONTEXT\]\]/);
+});
+
+test("import rejects zip-slip paths before extraction", () => {
+  const malicious = zipSync({ "../outside.md": strToU8("escape"), "manifest.json": strToU8("{}") });
+  assert.throws(() => inspectProjectArchive(malicious),/unsafe path/i);
+});
+
+test("import rejects archives without a supported manifest", () => {
+  const archive = zipSync({ "README.md": strToU8("not a bridge archive") });
+  assert.throws(() => inspectProjectArchive(archive),/manifest.json is required/i);
+});
+
+test("export rejects duplicate generated paths", () => {
+  assert.throws(() => buildProjectArchive(project,[entry, { ...entry }],[]),/Duplicate archive path/);
+});
