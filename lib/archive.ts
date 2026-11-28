@@ -33,7 +33,8 @@ export function buildProjectArchive(project: Project, entries: Entry[], tasks: T
     files[path] = asset.bytes;
   }
   const allPaths = Object.keys(files).sort();
-  const manifest: BridgeManifest = { format: "project-bridge", formatVersion: 1, exportedAt: new Date().toISOString(), project, entries: entryManifest, tasks: taskManifest, files: allPaths };
+  const portableProject = { id: project.id, name: project.name, slug: project.slug, description: project.description, color: project.color, created_at: project.created_at, updated_at: project.updated_at, archived_at: project.archived_at };
+  const manifest: BridgeManifest = { format: "project-bridge", formatVersion: 1, exportedAt: new Date().toISOString(), project: portableProject, entries: entryManifest, tasks: taskManifest, files: allPaths };
   files["manifest.json"] = strToU8(JSON.stringify(manifest, null, 2) + "\n");
   if (Object.keys(files).length > ARCHIVE_LIMITS.files) throw new Error("This project has too many files for one export.");
   return zipSync(files, { level: 6 });

@@ -8,7 +8,7 @@ This repository started empty. The app is a fresh v0.2 implementation. It uses e
 
 ## Local setup
 
-Requirements: Node.js 22.6 or newer and pnpm 9+ (npm also works).
+Requirements: Node.js 22.6 or newer and pnpm 9+ (npm also works). The version-matched Next.js WebAssembly compiler fallback is included for managed macOS setups that cannot load the unsigned native compiler.
 
 1. Create a Supabase project or use a dedicated empty project.
 2. In Supabase SQL Editor, apply `supabase/migrations/202611280001_initial_schema.sql`.

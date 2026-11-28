@@ -65,23 +65,6 @@ create table if not exists public.ai_profiles (
   constraint ai_profiles_project_owner_match foreign key (project_id, owner_id) references public.projects(id, owner_id) on delete cascade
 );
 
-create table if not exists public.tags (
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
-  name text not null check (length(trim(name)) between 1 and 60),
-  unique(owner_id, name),
-  unique(id, owner_id)
-);
-
-create table if not exists public.entry_tags (
-  entry_id uuid not null references public.entries(id) on delete cascade,
-  tag_id uuid not null,
-  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
-  primary key(entry_id, tag_id),
-  foreign key(entry_id, owner_id) references public.entries(id, owner_id) on delete cascade,
-  foreign key(tag_id, owner_id) references public.tags(id, owner_id) on delete cascade
-);
-
 create table if not exists public.assets (
   id uuid primary key default gen_random_uuid(),
   project_id uuid not null references public.projects(id) on delete cascade,
@@ -100,6 +83,7 @@ create table if not exists public.assets (
 create index if not exists projects_owner_active_idx on public.projects(owner_id, archived_at, updated_at desc);
 create index if not exists entries_project_date_idx on public.entries(project_id, occurred_at desc);
 create index if not exists entries_owner_updated_idx on public.entries(owner_id, updated_at desc);
+create index if not exists entries_tags_gin_idx on public.entries using gin(tags);
 create index if not exists tasks_project_status_idx on public.tasks(project_id, status, due_at);
 create index if not exists assets_project_idx on public.assets(project_id, created_at desc);
 
@@ -127,8 +111,6 @@ alter table public.projects enable row level security;
 alter table public.entries enable row level security;
 alter table public.tasks enable row level security;
 alter table public.ai_profiles enable row level security;
-alter table public.tags enable row level security;
-alter table public.entry_tags enable row level security;
 alter table public.assets enable row level security;
 
 create policy "profile owner can read and update" on public.profiles for all using (id = (select auth.uid())) with check (id = (select auth.uid()));
@@ -136,8 +118,6 @@ create policy "owner manages projects" on public.projects for all using (owner_i
 create policy "owner manages entries" on public.entries for all using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()) and exists (select 1 from public.projects p where p.id = project_id and p.owner_id = (select auth.uid())));
 create policy "owner manages tasks" on public.tasks for all using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()) and exists (select 1 from public.projects p where p.id = project_id and p.owner_id = (select auth.uid())));
 create policy "owner manages ai profiles" on public.ai_profiles for all using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()) and exists (select 1 from public.projects p where p.id = project_id and p.owner_id = (select auth.uid())));
-create policy "owner manages tags" on public.tags for all using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
-create policy "owner manages entry tags" on public.entry_tags for all using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
 create policy "owner manages assets" on public.assets for all using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()) and exists (select 1 from public.projects p where p.id = project_id and p.owner_id = (select auth.uid())));
 
 insert into storage.buckets(id, name, public, file_size_limit, allowed_mime_types)

@@ -16,7 +16,7 @@ export type Task = {
 
 export type BridgeManifest = {
   format: "project-bridge"; formatVersion: 1; exportedAt: string;
-  project: Project; entries: Array<Pick<Entry, "id" | "type" | "title" | "occurred_at" | "provenance" | "tags"> & { path: string }>;
+  project: Omit<Project, "owner_id">; entries: Array<Pick<Entry, "id" | "type" | "title" | "occurred_at" | "provenance" | "tags"> & { path: string }>;
   tasks: Array<Pick<Task, "id" | "title" | "status" | "due_at"> & { path: string }>;
   files: string[];
 };

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { zipSync, strToU8 } from "fflate";
+import { zipSync, unzipSync, strFromU8, strToU8 } from "fflate";
 import { buildProjectArchive, extractArchiveFile, inspectProjectArchive } from "../lib/archive.ts";
 import type { Entry, Project, Task } from "../lib/types.ts";
 
@@ -31,6 +31,14 @@ test("import rejects zip-slip paths before extraction", () => {
 test("import rejects archives without a supported manifest", () => {
   const archive = zipSync({ "README.md": strToU8("not a bridge archive") });
   assert.throws(() => inspectProjectArchive(archive),/manifest.json is required/i);
+});
+
+test("import rejects unsupported manifest versions", () => {
+  const files = unzipSync(buildProjectArchive(project,[],[]));
+  const manifest = JSON.parse(strFromU8(files["manifest.json"]));
+  manifest.formatVersion = 99;
+  files["manifest.json"] = strToU8(JSON.stringify(manifest));
+  assert.throws(() => inspectProjectArchive(zipSync(files)),/Unsupported or invalid Project Bridge manifest/);
 });
 
 test("export rejects duplicate generated paths", () => {
