@@ -1,6 +1,8 @@
 -- Project Bridge v0.2 — PostgreSQL source of truth (external Supabase).
 -- Apply once to a new Supabase project. This migration does not import or alter legacy data.
 create extension if not exists pgcrypto;
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated, service_role;
 
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -86,25 +88,28 @@ create index if not exists entries_owner_updated_idx on public.entries(owner_id,
 create index if not exists entries_tags_gin_idx on public.entries using gin(tags);
 create index if not exists tasks_project_status_idx on public.tasks(project_id, status, due_at);
 create index if not exists assets_project_idx on public.assets(project_id, created_at desc);
+create index if not exists assets_entry_idx on public.assets(entry_id) where entry_id is not null;
 
-create or replace function public.touch_updated_at() returns trigger language plpgsql as $$
+create or replace function private.touch_updated_at() returns trigger language plpgsql set search_path = '' as $$
 begin new.updated_at = now(); return new; end; $$;
+revoke all on function private.touch_updated_at() from public, anon, authenticated, service_role;
 drop trigger if exists projects_touch_updated_at on public.projects;
-create trigger projects_touch_updated_at before update on public.projects for each row execute function public.touch_updated_at();
+create trigger projects_touch_updated_at before update on public.projects for each row execute function private.touch_updated_at();
 drop trigger if exists entries_touch_updated_at on public.entries;
-create trigger entries_touch_updated_at before update on public.entries for each row execute function public.touch_updated_at();
+create trigger entries_touch_updated_at before update on public.entries for each row execute function private.touch_updated_at();
 drop trigger if exists tasks_touch_updated_at on public.tasks;
-create trigger tasks_touch_updated_at before update on public.tasks for each row execute function public.touch_updated_at();
+create trigger tasks_touch_updated_at before update on public.tasks for each row execute function private.touch_updated_at();
 drop trigger if exists ai_profiles_touch_updated_at on public.ai_profiles;
-create trigger ai_profiles_touch_updated_at before update on public.ai_profiles for each row execute function public.touch_updated_at();
+create trigger ai_profiles_touch_updated_at before update on public.ai_profiles for each row execute function private.touch_updated_at();
 
-create or replace function public.create_profile_for_user() returns trigger language plpgsql security definer set search_path = '' as $$
+create or replace function private.create_profile_for_user() returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   insert into public.profiles(id, display_name) values (new.id, coalesce(new.raw_user_meta_data ->> 'name', '')) on conflict (id) do nothing;
   return new;
 end; $$;
+revoke all on function private.create_profile_for_user() from public, anon, authenticated, service_role;
 drop trigger if exists auth_user_profile on auth.users;
-create trigger auth_user_profile after insert on auth.users for each row execute function public.create_profile_for_user();
+create trigger auth_user_profile after insert on auth.users for each row execute function private.create_profile_for_user();
 
 alter table public.profiles enable row level security;
 alter table public.projects enable row level security;
@@ -113,12 +118,26 @@ alter table public.tasks enable row level security;
 alter table public.ai_profiles enable row level security;
 alter table public.assets enable row level security;
 
-create policy "profile owner can read and update" on public.profiles for all using (id = (select auth.uid())) with check (id = (select auth.uid()));
-create policy "owner manages projects" on public.projects for all using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
-create policy "owner manages entries" on public.entries for all using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()) and exists (select 1 from public.projects p where p.id = project_id and p.owner_id = (select auth.uid())));
-create policy "owner manages tasks" on public.tasks for all using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()) and exists (select 1 from public.projects p where p.id = project_id and p.owner_id = (select auth.uid())));
-create policy "owner manages ai profiles" on public.ai_profiles for all using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()) and exists (select 1 from public.projects p where p.id = project_id and p.owner_id = (select auth.uid())));
-create policy "owner manages assets" on public.assets for all using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()) and exists (select 1 from public.projects p where p.id = project_id and p.owner_id = (select auth.uid())));
+create policy "profile owner reads profile" on public.profiles for select to authenticated using (id = (select auth.uid()));
+create policy "owner reads projects" on public.projects for select to authenticated using (owner_id = (select auth.uid()));
+create policy "owner creates projects" on public.projects for insert to authenticated with check (owner_id = (select auth.uid()));
+create policy "owner updates projects" on public.projects for update to authenticated using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
+create policy "owner reads entries" on public.entries for select to authenticated using (owner_id = (select auth.uid()));
+create policy "owner creates entries" on public.entries for insert to authenticated with check (owner_id = (select auth.uid()) and exists (select 1 from public.projects p where p.id = project_id and p.owner_id = (select auth.uid())));
+create policy "owner reads tasks" on public.tasks for select to authenticated using (owner_id = (select auth.uid()));
+create policy "owner creates tasks" on public.tasks for insert to authenticated with check (owner_id = (select auth.uid()) and exists (select 1 from public.projects p where p.id = project_id and p.owner_id = (select auth.uid())));
+create policy "owner updates tasks" on public.tasks for update to authenticated using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()) and exists (select 1 from public.projects p where p.id = project_id and p.owner_id = (select auth.uid())));
+create policy "owner reads ai profiles" on public.ai_profiles for select to authenticated using (owner_id = (select auth.uid()));
+create policy "owner creates ai profiles" on public.ai_profiles for insert to authenticated with check (owner_id = (select auth.uid()) and exists (select 1 from public.projects p where p.id = project_id and p.owner_id = (select auth.uid())));
+create policy "owner updates ai profiles" on public.ai_profiles for update to authenticated using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()) and exists (select 1 from public.projects p where p.id = project_id and p.owner_id = (select auth.uid())));
+create policy "owner reads assets" on public.assets for select to authenticated using (owner_id = (select auth.uid()));
+create policy "owner creates assets" on public.assets for insert to authenticated with check (owner_id = (select auth.uid()) and exists (select 1 from public.projects p where p.id = project_id and p.owner_id = (select auth.uid())));
+
+-- The Data API needs table privileges in addition to RLS policies.
+grant usage on schema public to authenticated;
+grant select on public.profiles to authenticated;
+grant select, insert, update on public.projects, public.entries, public.tasks, public.ai_profiles, public.assets to authenticated;
+alter default privileges for role postgres in schema public grant select, insert, update on tables to authenticated;
 
 insert into storage.buckets(id, name, public, file_size_limit, allowed_mime_types)
 values ('project-assets', 'project-assets', false, 25000000, null)
