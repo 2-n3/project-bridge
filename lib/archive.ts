@@ -7,7 +7,7 @@ const utf8 = new TextDecoder("utf-8", { fatal: true });
 
 export type BundleAsset = { path: string; bytes: Uint8Array };
 
-export function buildProjectArchive(project: Project, entries: Entry[], tasks: Task[], instructions = "", assets: BundleAsset[] = []): Uint8Array {
+export function buildProjectArchive(project: Project, entries: Entry[], tasks: Task[], instructions = "", assets: BundleAsset[] = [], role = ""): Uint8Array {
   const files: Record<string, Uint8Array> = {};
   const entryManifest: BridgeManifest["entries"] = [];
   for (const entry of entries) {
@@ -25,7 +25,7 @@ export function buildProjectArchive(project: Project, entries: Entry[], tasks: T
   }
   files["README.md"] = strToU8(projectReadme(project));
   files["PROJECT_CONTEXT.md"] = strToU8(projectContext(project, entries, tasks));
-  files["AI_INSTRUCTIONS.md"] = strToU8(`# AI Instructions — ${project.name}\n\n${instructions.trim() || "No project-specific AI instructions have been added."}\n`);
+  files["AI_INSTRUCTIONS.md"] = strToU8(`# AI Instructions — ${project.name}\n\n## Role\n\n${role.trim() || "You are a careful project collaborator. The human owns decisions."}\n\n## Instructions\n\n${instructions.trim() || "No project-specific AI instructions have been added."}\n`);
   for (const asset of assets) {
     const path = cleanArchivePath(asset.path);
     if (!path.startsWith("Attachments/")) throw new Error("Attachments must be stored under Attachments/.");
@@ -34,7 +34,7 @@ export function buildProjectArchive(project: Project, entries: Entry[], tasks: T
   }
   const allPaths = Object.keys(files).sort();
   const portableProject = { id: project.id, name: project.name, slug: project.slug, description: project.description, color: project.color, created_at: project.created_at, updated_at: project.updated_at, archived_at: project.archived_at };
-  const manifest: BridgeManifest = { format: "project-bridge", formatVersion: 1, exportedAt: new Date().toISOString(), project: portableProject, entries: entryManifest, tasks: taskManifest, files: allPaths };
+  const manifest: BridgeManifest = { format: "project-bridge", formatVersion: 1, exportedAt: new Date().toISOString(), project: portableProject, entries: entryManifest, tasks: taskManifest, aiProfile: { role: role.trim(), instructions: instructions.trim() }, files: allPaths };
   files["manifest.json"] = strToU8(JSON.stringify(manifest, null, 2) + "\n");
   if (Object.keys(files).length > ARCHIVE_LIMITS.files) throw new Error("This project has too many files for one export.");
   return zipSync(files, { level: 6 });
@@ -118,6 +118,7 @@ export function inspectProjectArchive(data: Uint8Array): BundlePreview {
   let manifest: BridgeManifest;
   try { manifest = JSON.parse(strFromU8(manifestBytes)); } catch { throw new Error("manifest.json is not valid JSON."); }
   if (manifest.format !== "project-bridge" || manifest.formatVersion !== 1 || !manifest.project?.id || !Array.isArray(manifest.entries) || !Array.isArray(manifest.tasks) || !Array.isArray(manifest.files)) throw new Error("Unsupported or invalid Project Bridge manifest.");
+  if (manifest.aiProfile !== undefined && (!manifest.aiProfile || typeof manifest.aiProfile.role !== "string" || typeof manifest.aiProfile.instructions !== "string")) throw new Error("Manifest AI instructions are invalid.");
   for (const path of manifest.files) cleanArchivePath(path);
   if (new Set(manifest.files).size !== manifest.files.length) throw new Error("Manifest lists duplicate paths.");
   if (new Set(manifest.entries.map(item => item.id)).size !== manifest.entries.length || new Set(manifest.tasks.map(item => item.id)).size !== manifest.tasks.length) throw new Error("Manifest contains duplicate record IDs.");
@@ -139,7 +140,7 @@ export function inspectProjectArchive(data: Uint8Array): BundlePreview {
     if (meta.id !== item.id || typeof meta.title !== "string") throw new Error(`Task metadata does not match ${item.path}.`);
     taskRecords.push({ id: String(meta.id), project_id: manifest.project.id, owner_id: "", title: String(meta.title), notes: body, status: (meta.status === "done" || meta.status === "in_progress" ? meta.status : "open"), due_at: String(meta.due || "") || null, created_at: "" });
   }
-  return { manifest, entryRecords, taskRecords, paths: actual, totalBytes: actual.reduce((sum,path) => sum + (extracted[path]?.length ?? 0),0) };
+  return { manifest, entryRecords, taskRecords, paths: actual, totalBytes: actual.reduce((sum,path) => sum + (extracted[path]?.length ?? 0),0), aiProfile: manifest.aiProfile ?? null };
 }
 
 export function extractArchiveFile(data: Uint8Array, path: string): Uint8Array | null {

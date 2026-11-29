@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { zipSync, unzipSync, strFromU8, strToU8 } from "fflate";
 import { buildProjectArchive, extractArchiveFile, inspectProjectArchive } from "../lib/archive.ts";
+import { entryPath } from "../lib/markdown.ts";
+import { buildBridgeZipPrompt } from "../lib/bridge-prompt.ts";
 import type { Entry, Project, Task } from "../lib/types.ts";
 
 const project: Project = { id:"11111111-1111-4111-8111-111111111111", owner_id:"22222222-2222-4222-8222-222222222222", name:"Internet", slug:"internet", description:"Research and experiments", color:"#83a7ff", created_at:"2026-01-01T00:00:00.000Z", updated_at:"2026-01-03T00:00:00.000Z", archived_at:null };
@@ -21,6 +23,27 @@ test("ZIP export/import preserves Markdown data and binary attachments", () => {
   assert.deepEqual(extractArchiveFile(archive,"Attachments/circuit-photo.bin"),binary);
   const readme = new TextDecoder().decode(extractArchiveFile(archive,"README.md")!);
   assert.match(readme,/\[\[PROJECT_CONTEXT\]\]/);
+});
+
+test("ZIP round-trip preserves project AI profile and exposes it only as an explicit import choice", () => {
+  const archive = buildProjectArchive(project, [entry], [], "Keep source links.", [], "Research partner");
+  const preview = inspectProjectArchive(archive);
+  assert.deepEqual(preview.aiProfile, { role: "Research partner", instructions: "Keep source links." });
+  const instructions = new TextDecoder().decode(extractArchiveFile(archive, "AI_INSTRUCTIONS.md")!);
+  assert.match(instructions, /Research partner/);
+  assert.match(instructions, /Keep source links/);
+});
+
+test("project notes use flexible Obsidian folders and generated handoff prompt describes the import contract", () => {
+  const typed = (type: string) => ({ ...entry, type });
+  assert.match(entryPath(typed("ai_skill") as Entry), /^AI-Skills\//);
+  assert.match(entryPath(typed("code") as Entry), /^Code\//);
+  assert.match(entryPath(typed("procedure") as Entry), /^Documentation\//);
+  const prompt = buildBridgeZipPrompt(project, "## Existing fact\nKeep its UUID.", "en");
+  assert.match(prompt, /formatVersion: 1/);
+  assert.match(prompt, /manifest\.aiProfile/);
+  assert.match(prompt, /Do not use `user_confirmed`/);
+  assert.match(prompt, /Existing fact/);
 });
 
 test("import rejects zip-slip paths before extraction", () => {

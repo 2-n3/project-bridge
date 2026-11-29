@@ -30,8 +30,10 @@ The connection is verified at runtime when sign-in and project queries succeed. 
 - Create and archive/restore projects.
 - Add flexible Markdown entries (knowledge, journal, session, research, decision, question, or another type), tags, and provenance (`user_confirmed`, `ai_proposed`, `unverified`). AI output is never inserted automatically.
 - Add and complete tasks.
-- Build a project prompt from only the entries selected by the user, project instructions, and open tasks. Copy or download it for ChatGPT, Claude, or Gemini.
-- Use Bridge Capture to create a structured capture prompt and paste external AI output back for review before saving.
+- Build a project prompt from only the entries, tasks, and files the user selects. Copy or download it for ChatGPT, Claude, or Gemini.
+- In **AI Context**, use **Copy ZIP prompt** at the end of an external conversation. Ask the AI to produce a real Project Bridge ZIP, upload it with **Import AI / Obsidian ZIP**, review the validated preview, choose conflict handling, and explicitly confirm. If the AI cannot attach real files, it must say so; use the single-note capture flow instead.
+- AI-generated records are marked as proposals/unverified. The user reviews them before import. Existing records are never overwritten; duplicate IDs can be skipped or imported with new IDs. Imported project AI instructions are a separate, unchecked opt-in because adopting them replaces that project's current role/instructions.
+- Use the single-note capture flow for a structured Markdown response when a ZIP is unavailable.
 - Upload private files to Supabase Storage. Download links expire after one minute.
 - Export/import Project Bridge ZIP v1. Import validates the archive and shows a preview first. Conflicting UUIDs can be skipped or duplicated under new UUIDs; import never silently overwrites existing records.
 
@@ -47,11 +49,15 @@ AI_INSTRUCTIONS.md
 Knowledge/       # when there are knowledge records
 Journal/         # when there are journal/session records
 Research/        # when there are research/source records
+AI-Skills/       # project-specific AI skills/instructions
+Code/            # code and snippets
+Documentation/   # procedures, manuals, and docs
+Visuals/         # visualizations and diagrams
 Tasks/           # when there are tasks
 Attachments/     # original binary files
 ```
 
-Each Markdown note has YAML frontmatter containing stable UUID, type, title, date, provenance, and tags. Notes are linked with relative Obsidian links. The JSON manifest records project metadata and each note's path. Original attachment bytes are retained. ZIP v1 import rejects unsupported versions, malformed manifests, absolute/traversal paths, duplicate paths, symlinks, encrypted entries, unsupported compression, ZIP64, more than 250 files, a file over 25 MB, or over 100 MB uncompressed total. It previews before import and does not write archive contents to the server filesystem.
+Each Markdown note has YAML frontmatter containing stable UUID, type, title, date, provenance, and tags. Notes are linked with relative Obsidian links. The JSON manifest records project metadata, flexible entry types, paths, and optional `aiProfile: { role, instructions }`. Project-specific content types map to readable folders; unknown types remain in `Knowledge/`. Original attachment bytes are retained. ZIP v1 import rejects unsupported versions, malformed manifests, absolute/traversal paths, duplicate paths, symlinks, encrypted entries, unsupported compression, ZIP64, more than 250 files, a file over 25 MB, or over 100 MB uncompressed total. It previews before import and does not write archive contents to the server filesystem. Directories are implied by note paths; don't add explicit directory entries.
 
 ## Security and data ownership
 
@@ -69,7 +75,7 @@ pnpm lint
 pnpm build
 ```
 
-Automated tests cover archive round-trip for Markdown metadata and binary attachment preservation, zip-slip rejection, and manifest validation. A real Supabase persistence/RLS/Storage test requires configured credentials and a disposable Supabase project; no such credentials were available during initial development.
+Automated tests cover archive round-trip for Markdown metadata, project AI role/instructions and binary attachment preservation, zip-slip rejection, manifest validation, flexible content folders, and the generated AI handoff contract. A real Supabase persistence/RLS/Storage test requires configured credentials and a disposable Supabase project; no such credentials were available during initial development.
 
 ## Future integration seam
 
